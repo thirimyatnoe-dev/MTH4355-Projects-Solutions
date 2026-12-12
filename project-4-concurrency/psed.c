@@ -1,3 +1,4 @@
+#define _FILE_OFFSET_BITS 64
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h> // strlen, strstr, strcmp
@@ -55,7 +56,7 @@ void print_usage() {
     printf("psed: [option] [val1] [val2] [file]\n");
 }
 
-// Translation for worker threads
+// Translation 
 void translation_buffer(char *chunk, size_t length, char *val1, char *val2, char *output) {
     for (size_t i = 0; i < length; i++) {
         int found = 0;
@@ -85,7 +86,7 @@ void find_matches(char *data, size_t length, size_t available, char *val1, char 
         }
     }
 }
-// Add a chunk to the queue
+
 void enqueue(struct chunk_queue *queue, struct chunk_data chunk) {
     struct queue_node *node = malloc(sizeof(struct queue_node));
 
@@ -122,7 +123,6 @@ int dequeue(struct chunk_queue *queue, struct chunk_data *chunk) {
     while (queue->head == NULL && queue->done == 0) {
         pthread_cond_wait(&queue->not_empty, &queue->lock);
     }
-
     // No more chunks to process
     if (queue->head == NULL && queue->done == 1) {
         pthread_mutex_unlock(&queue->lock);
@@ -132,12 +132,10 @@ int dequeue(struct chunk_queue *queue, struct chunk_data *chunk) {
     struct queue_node *node = queue->head;
     *chunk = node->chunk;
     queue->head = node->next;
-
-    // If the queue becomes empty
+    // If empty
     if (queue->head == NULL) {
         queue->tail = NULL;
     }
-
     queue->count--;
 
     pthread_cond_signal(&queue->not_full);
@@ -164,14 +162,17 @@ void *worker(void *arg) {
             size_t lookahead = strlen(shared->val1) - 1;
 
             // Do not read beyond the end of the file
-            if (lookahead > (size_t)(shared->file_size - chunk.offset) - chunk.length) {
-                lookahead = (size_t)(shared->file_size - chunk.offset) - chunk.length;
+            off_t remaining = shared->file_size - chunk.offset - (off_t)chunk.length;
+
+            if ((uintmax_t)lookahead > (uintmax_t)remaining) {
+                lookahead = (size_t)remaining;
             }
+
             available += lookahead;
+        
         }
 
         size_t map_size = available + difference;
-
         char *filestart = mmap(NULL,
                                map_size,
                                PROT_READ,
@@ -186,7 +187,6 @@ void *worker(void *arg) {
 
         // Start of the actual chunk
         char *data = filestart + difference;
-
         if (strcmp(shared->mode, "translation") == 0) {
             char *output = malloc(chunk.length);
 
@@ -195,7 +195,6 @@ void *worker(void *arg) {
                 fprintf(stderr, "psed: memory allocation failed\n");
                 exit(1);
             }
-
             translation_buffer(data, chunk.length, shared->val1, shared->val2, output);
 
             // Wait for the correct output order
@@ -209,10 +208,11 @@ void *worker(void *arg) {
             pthread_cond_broadcast(&shared->output_ready);
             pthread_mutex_unlock(&shared->output_lock);
 
-               free(output);
+            free(output);
 
-            } else {
-
+            } 
+            else 
+            {
                 char *matches = malloc(chunk.length);
 
                 if (matches == NULL) {
@@ -237,7 +237,7 @@ void *worker(void *arg) {
 
                 while (i < chunk.length) {
 
-                    // Skip characters already consumed by a previous match
+                    // To skip characters already consumed by a previous match
                     if (chunk.offset + (off_t)i < shared->next_offset) {
                         i++;
                         continue;
@@ -250,7 +250,6 @@ void *worker(void *arg) {
                     } 
                     else 
                     {
-                        // Find consecutive unchanged characters
                         size_t start = i;
                         while (i < chunk.length && matches[i] == 0) {
                             i++;
@@ -271,14 +270,14 @@ void *worker(void *arg) {
                 }
                 return NULL;
             }
-int main(int argc, char *argv[]) {
 
+int main(int argc, char *argv[]) {
     int c;
     char *mode = NULL;
     int help = 0;
     size_t chunk_size = 16000;
 
-    static struct option long_options[] = {
+    struct option long_options[] = {
         {"help", no_argument, 0, 'h'},
         {0, 0, 0, 0}
     };
@@ -286,25 +285,20 @@ int main(int argc, char *argv[]) {
     while ((c = getopt_long(argc, argv, "m:s:h", long_options, NULL)) != -1) {
         switch (c) {
         case 'm':
-
             // More than one -m was given
             if (mode != NULL) {
                 print_usage();
                 return 1;
             }
-
             mode = optarg;
             break;
 
         case 's': {
             char *end;
             errno = 0;
-
             unsigned long value = strtoul(optarg, &end, 10);
 
-            if (optarg[0] < '0' || optarg[0] > '9' ||
-                *end != '\0' || errno == ERANGE ||
-                value == 0 || value > SIZE_MAX) {
+            if (optarg[0] < '0' || optarg[0] > '9' || *end != '\0' || errno == ERANGE || value == 0 || value > SIZE_MAX) {
                 print_usage();
                 return 1;
             }
@@ -359,6 +353,7 @@ int main(int argc, char *argv[]) {
         if (strlen(val1) != strlen(val2)) {
             printf("psed: Translation strings not equal length\n");
             return 1;
+
         }
 
     } else if (strcmp(mode, "substitution") != 0) {
@@ -377,7 +372,6 @@ int main(int argc, char *argv[]) {
     // printf("Val2: %s\n", val2);
     // printf("Filename: %s\n", filename);
 
-    // Open the input file
     int fd = open(filename, O_RDONLY); // read only mode
 
     if (fd == -1) {
@@ -454,7 +448,6 @@ int main(int argc, char *argv[]) {
     size_t chunk_id = 0;
 
     for (off_t offset = 0; offset < file_size;) {
-
         size_t current_size = chunk_size;
 
         if (file_size - offset < current_size) {
@@ -462,17 +455,14 @@ int main(int argc, char *argv[]) {
         }
 
         struct chunk_data chunk;
-
         chunk.id = chunk_id;
         chunk.offset = offset;
         chunk.length = current_size;
 
         enqueue(&shared.queue, chunk);
-
         chunk_id++;
         offset += current_size;
     }
-    // Notify workers that all chunks have been produced
     pthread_mutex_lock(&shared.queue.lock);
     shared.queue.done = 1;
     pthread_cond_broadcast(&shared.queue.not_empty);
